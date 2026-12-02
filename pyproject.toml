@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hsvc-vocoder"
+version = "0.1.0"
+description = "Standalone Harmonic-Spectral Neural Vocoder with O(C) Closed-Form Excitation, Precomputed Cepstral Phase Prior, and Single-Checkpoint Multi-Rate Synthesis"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Pascal Aznar", email = "blaise@applio.org" }]
+requires-python = ">=3.10"
+keywords = [
+    "neural-vocoder",
+    "audio-synthesis",
+    "harmonic-spectral",
+    "speech-synthesis",
+    "singing-synthesis",
+    "multi-sample-rate",
+    "pytorch",
+    "dsp",
+]
+dependencies = [
+    "torch>=2.1.0",
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "soundfile>=0.12.1",
+    "soxr>=0.3.7",
+]
+
+[project.optional-dependencies]
+train = [
+    "tensorboard>=2.14.0",
+    "tqdm>=4.65.0",
+    "onnxruntime>=1.17.0",
+]
+bench = [
+    "vocos>=0.1.0",
+    "pesq>=0.0.4",
+    "pystoi>=0.4.1",
+    "huggingface_hub>=0.23.0",
+    "torchaudio>=2.1.0",
+    "tabulate>=0.9.0",
+]
+dev = [
+    "pytest>=7.4.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/IAHispano/HSVC-Vocoder"
+Repository = "https://github.com/IAHispano/HSVC-Vocoder"
+Issues = "https://github.com/IAHispano/HSVC-Vocoder/issues"
+
+[project.scripts]
+hsvc-vocoder-train = "hsvc_vocoder.train:main"
+
+[tool.setuptools.packages.find]
+include = ["hsvc_vocoder*"]
+
+[tool.setuptools.package-data]
+hsvc_vocoder = ["configs/*.json"]
