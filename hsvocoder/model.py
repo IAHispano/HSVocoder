@@ -1,4 +1,4 @@
-"""Standalone HSVC-Vocoder: dual-mode (Mel-only & Mel+F0) harmonic-spectral neural vocoder."""
+"""Standalone HSVocoder: dual-mode (Mel-only & Mel+F0) harmonic-spectral neural vocoder."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from hsvc_vocoder.mel import MelFrontend, mel_frequencies
-from hsvc_vocoder.source import BandlimitedSourceGenerator
-from hsvc_vocoder.spectral import (
+from hsvocoder.mel import MelFrontend, mel_frequencies
+from hsvocoder.source import BandlimitedSourceGenerator
+from hsvocoder.spectral import (
     ConvNeXtBlock1D,
     FreqCoordBlock2D,
     MelPitchHead,
@@ -28,7 +28,7 @@ from hsvc_vocoder.spectral import (
 
 @dataclass
 class VocoderConfig:
-    """Configuration schema for the standalone ``HSVCVocoder``.
+    """Configuration schema for the standalone ``HSVocoder``.
 
     Supports arbitrary target sampling rates via constant-Hz-spacing STFT adaptation
     (default 48 kHz reference grid: 23.4375 Hz/bin, 20 ms Hann window, 5 ms decoder hop,
@@ -97,7 +97,7 @@ class VocoderConfig:
             return cls.from_dict(json.load(f))
 
 
-class HSVCVocoder(nn.Module):
+class HSVocoder(nn.Module):
     """Standalone Harmonic-Spectral Neural Vocoder.
 
     Operates seamlessly in two modes:
@@ -473,7 +473,7 @@ class HSVCVocoder(nn.Module):
             aux["pred_vuv_logits"] = pred_vuv_logits
         return audio, aux
 
-    def adapt_sample_rate(self, target_sr: int) -> "HSVCVocoder":
+    def adapt_sample_rate(self, target_sr: int) -> "HSVocoder":
         """Adapt synthesis DSP buffers in-place to any output rate in ``[16000, ref_sample_rate]``."""
         target_sr = int(target_sr)
         if target_sr == self.config.sample_rate:
@@ -522,7 +522,7 @@ class HSVCVocoder(nn.Module):
                 t = t.half()
             weights[k] = t
         pkg: Dict[str, Any] = {
-            "architecture": "hsvc_vocoder",
+            "architecture": "hsvocoder",
             "version": "1.0",
             "config": self.config.to_dict(),
             "weight": weights,
@@ -537,11 +537,11 @@ class HSVCVocoder(nn.Module):
         path: Union[str, Path],
         device: str = "cpu",
         target_sr: Optional[int] = None,
-    ) -> "HSVCVocoder":
-        """Load an eval-mode ``HSVCVocoder`` from a saved ``.pth`` package."""
+    ) -> "HSVocoder":
+        """Load an eval-mode ``HSVocoder`` from a saved ``.pth`` package."""
         pkg = torch.load(str(path), map_location="cpu", weights_only=True)
-        if not isinstance(pkg, dict) or pkg.get("architecture") != "hsvc_vocoder":
-            raise ValueError(f"Not a valid hsvc_vocoder package: {path}")
+        if not isinstance(pkg, dict) or pkg.get("architecture") not in ("hsvocoder", "hsvc_vocoder"):
+            raise ValueError(f"Not a valid hsvocoder package: {path}")
         cfg = VocoderConfig.from_dict(pkg["config"])
         model = cls(cfg)
         state = {k: v.float() if v.is_floating_point() else v for k, v in pkg["weight"].items()}

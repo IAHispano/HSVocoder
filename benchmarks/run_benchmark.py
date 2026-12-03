@@ -1,6 +1,6 @@
 """End-to-end standardized copy-synthesis vocoder benchmark runner.
 
-Compares HSVC-Vocoder against external vocoders (Vocos, BigVGAN v2, HiFi-GAN, Wavehax)
+Compares HSVocoder against external vocoders (Vocos, BigVGAN v2, HiFi-GAN, Wavehax)
 on the exact same test audio directory and exports JSON + Markdown comparison tables.
 """
 
@@ -17,7 +17,7 @@ import soundfile as sf
 
 from benchmarks.baselines import build_runner
 from benchmarks.metrics import evaluate_pair
-from hsvc_vocoder.train import AUDIO_EXTS, _resample_audio
+from hsvocoder.train import AUDIO_EXTS, _resample_audio
 
 
 def format_markdown_table(results: List[Dict]) -> str:

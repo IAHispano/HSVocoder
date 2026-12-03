@@ -1,4 +1,4 @@
-"""Real-time low-latency phase-continuous streaming engine for HSVC-Vocoder."""
+"""Real-time low-latency phase-continuous streaming engine for HSVocoder."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ from typing import Optional
 import numpy as np
 import torch
 
-from hsvc_vocoder.model import HSVCVocoder
-from hsvc_vocoder.source import clean_source_f0, upsample_source_f0
+from hsvocoder.model import HSVocoder
+from hsvocoder.source import clean_source_f0, upsample_source_f0
 
 
-class HSVCVocoderStreamer:
-    """Bounded-context, phase-continuous overlap-add streaming wrapper for ``HSVCVocoder``.
+class HSVocoderStreamer:
+    """Bounded-context, phase-continuous overlap-add streaming wrapper for ``HSVocoder``.
 
     Keeps harmonic oscillator phase (float64) and white-noise excitation aligned across
     overlapping chunk windows, with a short raised-cosine crossfade to blend bounded-context
@@ -21,7 +21,7 @@ class HSVCVocoderStreamer:
 
     def __init__(
         self,
-        model: HSVCVocoder,
+        model: HSVocoder,
         context_frames: int = 60,
         lookahead_frames: int = 2,
         crossfade_samples: int = 240,

@@ -9,8 +9,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from hsvc_vocoder.mel import mel_filterbank
-from hsvc_vocoder.train import _resample_audio, extract_f0_fast
+from hsvocoder.mel import mel_filterbank
+from hsvocoder.train import _resample_audio, extract_f0_fast
 
 
 def _align_waveforms(ref: np.ndarray, gen: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:

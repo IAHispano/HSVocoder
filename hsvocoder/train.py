@@ -1,4 +1,4 @@
-"""Standalone training script for HSVC-Vocoder (48 kHz / 24 kHz, Mel-only + Mel+F0 dual mode).
+"""Standalone training script for HSVocoder (48 kHz / 24 kHz, Mel-only + Mel+F0 dual mode).
 
 Features:
 - Scans any folder of WAV/FLAC audio or a JSON file list (zero external preprocessing required).
@@ -28,9 +28,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
-from hsvc_vocoder import (
+from hsvocoder import (
     DualDomainDiscriminator,
-    HSVCVocoder,
+    HSVocoder,
     MelFrontend,
     VocoderConfig,
     VocoderLoss,
@@ -221,7 +221,7 @@ def train(args: argparse.Namespace) -> None:
     files = scan_audio_files(args.data)
     if not files:
         raise RuntimeError(f"No audio files found under {args.data}")
-    print(f"[hsvc-vocoder] Found {len(files)} audio files | config={args.config} | device={device}")
+    print(f"[hsvocoder] Found {len(files)} audio files | config={args.config} | device={device}")
 
     dataset = AudioSegmentDataset(
         files,
@@ -240,14 +240,14 @@ def train(args: argparse.Namespace) -> None:
         persistent_workers=(args.num_workers > 0),
     )
 
-    model = HSVCVocoder(cfg).to(device)
+    model = HSVocoder(cfg).to(device)
     ema_model = copy.deepcopy(model).eval()
     mel_fn = model.build_mel_frontend().to(device)
     disc = DualDomainDiscriminator(sample_rate=cfg.sample_rate).to(device)
     rec_loss_fn = VocoderLoss(sr=cfg.sample_rate, hop_in=cfg.hop_in).to(device)
 
     print(
-        f"[hsvc-vocoder] Generator params: {model.count_parameters() / 1e6:.2f}M | "
+        f"[hsvocoder] Generator params: {model.count_parameters() / 1e6:.2f}M | "
         f"Discriminator params: {sum(p.numel() for p in disc.parameters()) / 1e6:.2f}M"
     )
 
@@ -264,7 +264,7 @@ def train(args: argparse.Namespace) -> None:
     use_scaler = use_amp and (amp_dtype == torch.float16)
     scaler_g = torch.amp.GradScaler("cuda", enabled=use_scaler)
     scaler_d = torch.amp.GradScaler("cuda", enabled=use_scaler)
-    print(f"[hsvc-vocoder] AMP={use_amp} ({amp_dtype}) | GradScaler={use_scaler}")
+    print(f"[hsvocoder] AMP={use_amp} ({amp_dtype}) | GradScaler={use_scaler}")
 
     start_step = 0
     if args.resume:
@@ -288,7 +288,7 @@ def train(args: argparse.Namespace) -> None:
             remaining = max(1, args.steps - start_step)
             sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(opt_g, T_max=remaining, eta_min=args.lr_min)
             sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(opt_d, T_max=remaining, eta_min=args.lr_min)
-        print(f"[hsvc-vocoder] Resumed from {args.resume} at step {start_step} (reset_scheduler={args.reset_scheduler})")
+        print(f"[hsvocoder] Resumed from {args.resume} at step {start_step} (reset_scheduler={args.reset_scheduler})")
 
     writer = None
     try:
@@ -416,8 +416,8 @@ def train(args: argparse.Namespace) -> None:
 
             if step % args.save_every == 0 or step == args.steps:
                 tag = f"step_{step}"
-                ema_model.export_package(out_dir / f"hsvc_vocoder_{tag}.pth", fp16=False, metadata={"step": step})
-                ema_model.export_package(out_dir / f"hsvc_vocoder_{tag}_fp16.pth", fp16=True, metadata={"step": step})
+                ema_model.export_package(out_dir / f"hsvocoder_{tag}.pth", fp16=False, metadata={"step": step})
+                ema_model.export_package(out_dir / f"hsvocoder_{tag}_fp16.pth", fp16=True, metadata={"step": step})
                 torch.save(
                     {
                         "step": step,
@@ -432,14 +432,14 @@ def train(args: argparse.Namespace) -> None:
                     },
                     str(out_dir / "latest_train_state.pt"),
                 )
-                print(f"[hsvc-vocoder] Saved checkpoint packages at step {step} -> {out_dir}", flush=True)
+                print(f"[hsvocoder] Saved checkpoint packages at step {step} -> {out_dir}", flush=True)
 
     if writer is not None:
         writer.close()
 
 
 def build_argparser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Train standalone HSVC-Vocoder")
+    p = argparse.ArgumentParser(description="Train standalone HSVocoder")
     p.add_argument("--data", type=str, required=True, help="Directory of WAV/FLAC files or JSON manifest")
     p.add_argument("--output-dir", type=str, required=True, help="Directory to save checkpoints and logs")
     p.add_argument("--config", type=str, default="48k_base", help="Preset name (48k_base, 48k_small, 24k_base) or JSON path")

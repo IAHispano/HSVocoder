@@ -1,4 +1,4 @@
-"""Comprehensive CPU unit tests for standalone HSVC-Vocoder."""
+"""Comprehensive CPU unit tests for standalone HSVocoder."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import numpy as np
 import torch
 
 from benchmarks.metrics import evaluate_pair
-from hsvc_vocoder import (
+from hsvocoder import (
     DualDomainDiscriminator,
-    HSVCVocoder,
-    HSVCVocoderStreamer,
+    HSVocoder,
+    HSVocoderStreamer,
     MelFrontend,
     VocoderConfig,
     VocoderLoss,
@@ -60,7 +60,7 @@ def _direct_pulse_fp64(
     return (total * torch.rsqrt(0.5 * n_harm) * 0.25).float()
 
 
-class TestHSVCVocoder(unittest.TestCase):
+class TestHSVocoder(unittest.TestCase):
     def setUp(self) -> None:
         torch.manual_seed(42)
 
@@ -84,7 +84,7 @@ class TestHSVCVocoder(unittest.TestCase):
         """All 3 presets work in Mel-only and Mel+F0 modes with exact output lengths."""
         for preset in ("48k_base", "48k_small", "24k_base"):
             cfg = load_config(preset)
-            model = HSVCVocoder(cfg).eval()
+            model = HSVocoder(cfg).eval()
             mel_fn = model.build_mel_frontend()
             T = 40
             wav_in = 0.1 * torch.randn(2, 1, T * cfg.hop_in)
@@ -107,7 +107,7 @@ class TestHSVCVocoder(unittest.TestCase):
 
     def test_multirate_zero_shot_adaptation(self) -> None:
         """Single 48k model adapts cleanly across 16k, 24k, 32k, 40k, 44.1k, and 48k."""
-        model = HSVCVocoder(load_config("48k_small")).eval()
+        model = HSVocoder(load_config("48k_small")).eval()
         T = 25
         mel = torch.randn(1, model.config.n_mels, T)
         w_before = model.head_1d.weight.detach().clone()
@@ -125,8 +125,8 @@ class TestHSVCVocoder(unittest.TestCase):
     def test_streaming_phase_continuity(self) -> None:
         """Streamer works in Mel-only and Mel+F0 modes with exact length and finite output."""
         cfg = load_config("48k_small")
-        model = HSVCVocoder(cfg).eval()
-        streamer = HSVCVocoderStreamer(model, context_frames=20, lookahead_frames=2, crossfade_samples=cfg.hop_dec)
+        model = HSVocoder(cfg).eval()
+        streamer = HSVocoderStreamer(model, context_frames=20, lookahead_frames=2, crossfade_samples=cfg.hop_dec)
         T = 64
         mel = torch.randn(1, cfg.n_mels, T)
         f0 = torch.full((1, T), 196.0)
@@ -143,7 +143,7 @@ class TestHSVCVocoder(unittest.TestCase):
 
     def test_package_export_roundtrip(self) -> None:
         """FP32 and FP16 package export/load roundtrip preserves exact/close output & target_sr."""
-        model = HSVCVocoder(load_config("48k_small")).eval()
+        model = HSVocoder(load_config("48k_small")).eval()
         mel = torch.randn(1, model.config.n_mels, 20)
         f0 = torch.full((1, 20), 220.0)
         vuv = torch.ones((1, 20))
@@ -159,9 +159,9 @@ class TestHSVCVocoder(unittest.TestCase):
             model.export_package(p32, fp16=False, metadata={"step": 100})
             model.export_package(p16, fp16=True, metadata={"step": 100})
 
-            m32 = HSVCVocoder.from_package(p32, device="cpu")
-            m16 = HSVCVocoder.from_package(p16, device="cpu")
-            m24 = HSVCVocoder.from_package(p32, device="cpu", target_sr=24000)
+            m32 = HSVocoder.from_package(p32, device="cpu")
+            m16 = HSVocoder.from_package(p16, device="cpu")
+            m24 = HSVocoder.from_package(p32, device="cpu", target_sr=24000)
 
             with torch.no_grad():
                 o32 = m32(mel, f0=f0, vuv=vuv, energy_db=e_db, source_noise=noise)
@@ -194,7 +194,7 @@ class TestHSVCVocoder(unittest.TestCase):
             pitch_head_dim=32,
             pitch_head_layers=2,
         )
-        model = HSVCVocoder(cfg).train()
+        model = HSVocoder(cfg).train()
         disc = DualDomainDiscriminator(sample_rate=cfg.sample_rate).train()
         rec_fn = VocoderLoss(sr=cfg.sample_rate, hop_in=cfg.hop_in)
         mel_fn = model.build_mel_frontend()

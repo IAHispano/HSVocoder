@@ -10,7 +10,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from hsvc_vocoder.mel import mel_filterbank, mel_frequencies
+from hsvocoder.mel import mel_filterbank, mel_frequencies
 
 
 def compute_10ms_log_rms(wav: torch.Tensor, hop: int = 480) -> torch.Tensor:
@@ -23,7 +23,7 @@ def compute_10ms_log_rms(wav: torch.Tensor, hop: int = 480) -> torch.Tensor:
 
 
 class VocoderLoss(nn.Module):
-    """Composite reconstruction loss for standalone HSVC-Vocoder training.
+    """Composite reconstruction loss for standalone HSVocoder training.
 
     Combines 4-scale STFT spectral convergence & log-magnitude L1, high-frequency-boosted
     (>= 4 kHz x 1.35) multi-resolution log-Mel L1, time/frequency Mel deltas, 10 ms log-RMS

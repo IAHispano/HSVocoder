@@ -1,4 +1,4 @@
-"""Dual-domain Multi-Period + Multi-Resolution Hann STFT discriminator for HSVC-Vocoder."""
+"""Dual-domain Multi-Period + Multi-Resolution Hann STFT discriminator for HSVocoder."""
 
 from __future__ import annotations
 

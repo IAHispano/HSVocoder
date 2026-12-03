@@ -74,7 +74,7 @@ class MelFrontend(nn.Module):
     """Exact 100 Hz log-Mel spectrogram and frame energy extractor.
 
     Produces aligned ``[B, n_mels, T]`` natural-log Mel spectrograms and ``[B, T]``
-    10 ms dBFS loudness envelopes compatible with ``HSVCVocoder``.
+    10 ms dBFS loudness envelopes compatible with ``HSVocoder``.
     """
 
     def __init__(

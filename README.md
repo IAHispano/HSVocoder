@@ -1,4 +1,4 @@
-# HSVC-Vocoder
+# HSVocoder
 
 **Standalone multi-rate harmonic-spectral neural vocoder** extracted from the synthesis core of [HSVC](https://github.com/IAHispano/HSVC), engineered to compete directly with **HiFi-GAN**, **Vocos**, **BigVGAN v2**, and **Wavehax** across 16–48 kHz speech and singing synthesis.
 
@@ -13,7 +13,7 @@
   - Liftered minimum-phase cepstral ERB harmonic filters + polar half-hop interleaved iSTFT eliminate 200 Hz frame-rate comb lines.
   - Inference-only harmonic envelope stabilization & sub-$f_0$ noise gating eliminate high-frequency clicks and sub-fundamental buzz.
   - Triple energy gating guarantees a clean digital silence floor (`< -70 dBFS`).
-- **Low-Latency Phase-Continuous Streaming**: Bounded lookahead (`25 ms`: 20 ms 100 Hz encoder + 5 ms 200 Hz decoder) with `float64` harmonic phase accumulation, shared overlapping noise timelines, and raised-cosine crossfading via `HSVCVocoderStreamer`.
+- **Low-Latency Phase-Continuous Streaming**: Bounded lookahead (`25 ms`: 20 ms 100 Hz encoder + 5 ms 200 Hz decoder) with `float64` harmonic phase accumulation, shared overlapping noise timelines, and raised-cosine crossfading via `HSVocoderStreamer`.
 
 ---
 
@@ -30,8 +30,8 @@
 ## Installation
 
 ```bash
-git clone https://github.com/IAHispano/HSVC-Vocoder.git
-cd HSVC-Vocoder
+git clone https://github.com/IAHispano/HSVocoder.git
+cd HSVocoder
 pip install -e .
 
 # Optional extras:
@@ -47,11 +47,11 @@ pip install -e ".[bench]"  # pesq, pystoi, vocos baseline comparisons
 
 ```python
 import torch
-from hsvc_vocoder import HSVCVocoder, load_config
+from hsvocoder import HSVocoder, load_config
 
-model = HSVCVocoder(load_config("48k_base")).eval()
+model = HSVocoder(load_config("48k_base")).eval()
 # Or load trained weights:
-# model = HSVCVocoder.from_package("hsvc_vocoder_48k_base.pth", device="cuda")
+# model = HSVocoder.from_package("hsvocoder_48k_base.pth", device="cuda")
 
 mel_fn = model.build_mel_frontend()
 wav = torch.randn(1, 1, 48000)          # 1 s of 48 kHz audio
@@ -82,9 +82,9 @@ with torch.inference_mode():
 ### 4. Real-Time Phase-Continuous Streaming
 
 ```python
-from hsvc_vocoder import HSVCVocoderStreamer
+from hsvocoder import HSVocoderStreamer
 
-streamer = HSVCVocoderStreamer(model, context_frames=60, lookahead_frames=2, crossfade_samples=240)
+streamer = HSVocoderStreamer(model, context_frames=60, lookahead_frames=2, crossfade_samples=240)
 wav_np = streamer.stream_mel(mel, chunk_frames=8)  # 80 ms chunks, 25 ms lookahead
 ```
 
@@ -95,9 +95,9 @@ wav_np = streamer.stream_mel(mel, chunk_frames=8)  # 80 ms chunks, 25 ms lookahe
 Train from scratch on any folder of `.wav`/`.flac` files (or a JSON manifest) with automatic `bfloat16` or `float16` (`GradScaler`) mixed precision:
 
 ```bash
-python -m hsvc_vocoder.train \
+python -m hsvocoder.train \
     --data /path/to/audio_corpus \
-    --output-dir runs/hsvc_vocoder_48k_base \
+    --output-dir runs/hsvocoder_48k_base \
     --config 48k_base \
     --steps 250000 \
     --batch-size 16 \
@@ -107,13 +107,13 @@ python -m hsvc_vocoder.train \
 To extend a completed run (e.g., 250k → 500k steps) with a fresh Stage-2 cosine decay:
 
 ```bash
-python -m hsvc_vocoder.train \
+python -m hsvocoder.train \
     --data /path/to/audio_corpus \
-    --output-dir runs/hsvc_vocoder_48k_base \
+    --output-dir runs/hsvocoder_48k_base \
     --config 48k_base \
     --steps 500000 \
     --lr-g 1e-4 --lr-d 1e-4 --lr-min 1e-5 \
-    --resume runs/hsvc_vocoder_48k_base/latest_train_state.pt \
+    --resume runs/hsvocoder_48k_base/latest_train_state.pt \
     --reset-scheduler
 ```
 
@@ -129,7 +129,7 @@ Optional precomputed 100 Hz F0 sidecars (`<audio_file>.f0.npy`) are automaticall
 
 ## Standardized Vocoder Benchmark Suite
 
-`benchmarks/run_benchmark.py` evaluates HSVC-Vocoder alongside **Vocos**, **BigVGAN v2**, **HiFi-GAN**, and **Wavehax** using the exact metrics reported across modern neural vocoder literature:
+`benchmarks/run_benchmark.py` evaluates HSVocoder alongside **Vocos**, **BigVGAN v2**, **HiFi-GAN**, and **Wavehax** using the exact metrics reported across modern neural vocoder literature:
 
 - **Spectral Fidelity**: Multi-Resolution STFT Log-Magnitude L1 & Spectral Convergence, Log-Mel L1, Time-Local Log-Spectral Distance (`LSD dB`).
 - **Pitch & Periodicity**: Periodicity RMSE, V/UV F1, Pitch F1 @ 50 cents, Median F0 Cents Error.
@@ -144,8 +144,8 @@ python -m benchmarks.speed_benchmark --device cpu --threads 4
 python -m benchmarks.run_benchmark \
     --audio-dir /path/to/test_wavs \
     --models \
-        hsvc:runs/hsvc_vocoder_48k_base/hsvc_vocoder_step_250000.pth:mel_only \
-        hsvc:runs/hsvc_vocoder_48k_base/hsvc_vocoder_step_250000.pth:mel_f0 \
+        hsvc:runs/hsvocoder_48k_base/hsvocoder_step_250000.pth:mel_only \
+        hsvc:runs/hsvocoder_48k_base/hsvocoder_step_250000.pth:mel_f0 \
         vocos:charactr/vocos-mel-24khz \
         bigvgan:nvidia/bigvgan_v2_44khz_128band_512x \
         hifigan:speechbrain/tts-hifigan-libritts-16kHz \

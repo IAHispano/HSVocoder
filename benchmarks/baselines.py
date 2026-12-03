@@ -1,4 +1,4 @@
-"""Unified vocoder runner adapters for HSVC-Vocoder, Vocos, BigVGAN v2, HiFi-GAN, and Wavehax."""
+"""Unified vocoder runner adapters for HSVocoder, Vocos, BigVGAN v2, HiFi-GAN, and Wavehax."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import Optional
 import numpy as np
 import torch
 
-from hsvc_vocoder import HSVCVocoder, load_config
-from hsvc_vocoder.train import _resample_audio, extract_f0_fast
+from hsvocoder import HSVocoder, load_config
+from hsvocoder.train import _resample_audio, extract_f0_fast
 
 
 class VocoderRunner(ABC):
@@ -25,8 +25,8 @@ class VocoderRunner(ABC):
         """Resample ``wav`` to ``self.sample_rate``, extract features, and synthesize waveform."""
 
 
-class HSVCVocoderRunner(VocoderRunner):
-    """Runner for ``HSVCVocoder`` in either Mel-only (drop-in) or Mel+F0 mode."""
+class HSVocoderRunner(VocoderRunner):
+    """Runner for ``HSVocoder`` in either Mel-only (drop-in) or Mel+F0 mode."""
 
     def __init__(
         self,
@@ -42,10 +42,10 @@ class HSVCVocoderRunner(VocoderRunner):
         self.device = device
         self.reduce_artifacts = reduce_artifacts
         if checkpoint is not None:
-            self.model = HSVCVocoder.from_package(checkpoint, device=device, target_sr=target_sr)
+            self.model = HSVocoder.from_package(checkpoint, device=device, target_sr=target_sr)
         else:
             cfg = load_config(config)
-            self.model = HSVCVocoder(cfg).to(device).eval()
+            self.model = HSVocoder(cfg).to(device).eval()
             if target_sr is not None and int(target_sr) != cfg.sample_rate:
                 self.model.adapt_sample_rate(int(target_sr))
         self.mel_fn = self.model.build_mel_frontend().to(device)
@@ -53,7 +53,7 @@ class HSVCVocoderRunner(VocoderRunner):
         self.sample_rate = self.model.config.sample_rate
         self.param_count = self.model.count_parameters(trainable_only=False)
         sr_tag = f"{self.sample_rate // 1000}k" if self.sample_rate % 1000 == 0 else f"{self.sample_rate / 1000:.1f}k"
-        self.name = f"HSVC-Vocoder ({config}, {mode}, {sr_tag})"
+        self.name = f"HSVocoder ({config}, {mode}, {sr_tag})"
 
     @torch.inference_mode()
     def copy_synthesize(self, wav: np.ndarray, orig_sr: int) -> np.ndarray:
@@ -189,8 +189,8 @@ def build_runner(spec: str, device: str = "cpu") -> VocoderRunner:
         mode = parts[2] if len(parts) > 2 else "mel_only"
         target_sr = int(parts[3]) if len(parts) > 3 else None
         if Path(arg1).is_file():
-            return HSVCVocoderRunner(checkpoint=arg1, mode=mode, target_sr=target_sr, device=device)
-        return HSVCVocoderRunner(checkpoint=None, config=arg1, mode=mode, target_sr=target_sr, device=device)
+            return HSVocoderRunner(checkpoint=arg1, mode=mode, target_sr=target_sr, device=device)
+        return HSVocoderRunner(checkpoint=None, config=arg1, mode=mode, target_sr=target_sr, device=device)
     if kind == "vocos":
         repo = ":".join(parts[1:]) if len(parts) > 1 else "charactr/vocos-mel-24khz"
         return VocosRunner(repo_id=repo, device=device)

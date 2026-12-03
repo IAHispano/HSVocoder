@@ -1,12 +1,12 @@
-"""HSVC-Vocoder: Standalone multi-rate harmonic-spectral neural vocoder."""
+"""HSVocoder: Standalone multi-rate harmonic-spectral neural vocoder."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Union
 
-from hsvc_vocoder.discriminators import DualDomainDiscriminator
-from hsvc_vocoder.losses import (
+from hsvocoder.discriminators import DualDomainDiscriminator
+from hsvocoder.losses import (
     VocoderLoss,
     compute_sub_f0_noise_loss,
     discriminator_loss,
@@ -14,10 +14,10 @@ from hsvc_vocoder.losses import (
     generator_loss,
     pitch_head_loss,
 )
-from hsvc_vocoder.mel import MelFrontend, mel_filterbank, mel_frequencies
-from hsvc_vocoder.model import HSVCVocoder, VocoderConfig
-from hsvc_vocoder.source import BandlimitedSourceGenerator, bandlimited_pulse
-from hsvc_vocoder.streaming import HSVCVocoderStreamer
+from hsvocoder.mel import MelFrontend, mel_filterbank, mel_frequencies
+from hsvocoder.model import HSVocoder, VocoderConfig
+from hsvocoder.source import BandlimitedSourceGenerator, bandlimited_pulse
+from hsvocoder.streaming import HSVocoderStreamer
 
 __version__ = "0.1.0"
 
@@ -36,11 +36,17 @@ def load_config(name_or_path: Union[str, Path]) -> VocoderConfig:
     raise FileNotFoundError(f"Unknown config '{name_or_path}'. Available presets: {available}")
 
 
+# Backward-compatible aliases
+HSVCVocoder = HSVocoder
+HSVCVocoderStreamer = HSVocoderStreamer
+
 __all__ = [
     "__version__",
     "VocoderConfig",
-    "HSVCVocoder",
+    "HSVocoder",
     "MelFrontend",
+    "HSVocoderStreamer",
+    "HSVCVocoder",
     "HSVCVocoderStreamer",
     "BandlimitedSourceGenerator",
     "bandlimited_pulse",

@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hsvc-vocoder"
+name = "hsvocoder"
 version = "0.1.0"
 description = "Standalone Harmonic-Spectral Neural Vocoder with O(C) Closed-Form Excitation, Precomputed Cepstral Phase Prior, and Single-Checkpoint Multi-Rate Synthesis"
 readme = "README.md"
@@ -47,15 +47,15 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/IAHispano/HSVC-Vocoder"
-Repository = "https://github.com/IAHispano/HSVC-Vocoder"
-Issues = "https://github.com/IAHispano/HSVC-Vocoder/issues"
+Homepage = "https://github.com/IAHispano/HSVocoder"
+Repository = "https://github.com/IAHispano/HSVocoder"
+Issues = "https://github.com/IAHispano/HSVocoder/issues"
 
 [project.scripts]
-hsvc-vocoder-train = "hsvc_vocoder.train:main"
+hsvocoder-train = "hsvocoder.train:main"
 
 [tool.setuptools.packages.find]
-include = ["hsvc_vocoder*"]
+include = ["hsvocoder*"]
 
 [tool.setuptools.package-data]
-hsvc_vocoder = ["configs/*.json"]
+hsvocoder = ["configs/*.json"]

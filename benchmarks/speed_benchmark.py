@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from benchmarks.metrics import compute_streaming_seam_ratio
-from hsvc_vocoder import HSVCVocoder, HSVCVocoderStreamer, load_config
+from hsvocoder import HSVocoder, HSVocoderStreamer, load_config
 
 
 def bench_model_speed(
@@ -24,7 +24,7 @@ def bench_model_speed(
     target_sr: int | None = None,
 ) -> Dict:
     cfg = load_config(preset)
-    model = HSVCVocoder(cfg).to(device).eval()
+    model = HSVocoder(cfg).to(device).eval()
     if target_sr is not None and target_sr != cfg.sample_rate:
         model.adapt_sample_rate(target_sr)
     T = int(round(duration_s * 100.0))
@@ -62,8 +62,8 @@ def bench_model_speed(
 
 def bench_streaming(preset: str, device: str = "cpu", duration_s: float = 2.0, chunk_frames: int = 8) -> Dict:
     cfg = load_config(preset)
-    model = HSVCVocoder(cfg).to(device).eval()
-    streamer = HSVCVocoderStreamer(model, context_frames=60, lookahead_frames=2, crossfade_samples=cfg.hop_dec, device=device)
+    model = HSVocoder(cfg).to(device).eval()
+    streamer = HSVocoderStreamer(model, context_frames=60, lookahead_frames=2, crossfade_samples=cfg.hop_dec, device=device)
     T = int(round(duration_s * 100.0))
     torch.manual_seed(0)
     mel = torch.randn(1, cfg.n_mels, T, device=device)
@@ -92,7 +92,7 @@ def bench_streaming(preset: str, device: str = "cpu", duration_s: float = 2.0, c
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Benchmark HSVC-Vocoder speed, multi-rate, and streaming")
+    p = argparse.ArgumentParser(description="Benchmark HSVocoder speed, multi-rate, and streaming")
     p.add_argument("--device", type=str, default="cpu")
     p.add_argument("--threads", type=int, default=None, help="Override torch.set_num_threads on CPU")
     p.add_argument("--duration", type=float, default=5.0)
@@ -116,7 +116,7 @@ def main() -> None:
 
     stream_rows = [bench_streaming(preset, args.device, duration_s=2.0, chunk_frames=8) for preset in ("48k_base", "48k_small", "24k_base")]
 
-    print(f"=== HSVC-Vocoder Efficiency Benchmark (device={args.device}, threads={torch.get_num_threads()}) ===\n")
+    print(f"=== HSVocoder Efficiency Benchmark (device={args.device}, threads={torch.get_num_threads()}) ===\n")
     print("| Preset | Mode | SR (Hz) | Params (M) | FP16 (MB) | Latency (ms / 5s) | RTF ↓ | Speed (xRT) ↑ |")
     print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in rows:
