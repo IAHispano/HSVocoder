@@ -9,10 +9,13 @@
   - **Mel + F0 (`vocoder(mel, f0=f0, vuv=vuv)`)**: Explicit pitch/voicing control for singing synthesis, voice conversion, and expressive TTS (direct competitor to Wavehax / SiFiGAN / NSF-HiFiGAN).
 - **Exact $O(C)$ Bandlimited Harmonic Source**: Closed-form raised-cosine-tapered Dirichlet kernel generates exact bandlimited aligned ($C=1$) and phase-scattered ($C=7$) glottal pulse trains in constant time regardless of pitch or sample rate, paired with 3-channel glottal-synchronized aperiodic noise.
 - **Single-Checkpoint Multi-Rate Synthesis (16–48 kHz)**: Constant-Hz-spacing STFT and prefix-sliced minimum-phase ERB bases allow one 48 kHz checkpoint to adapt natively to `16k`, `24k`, `32k`, `40k`, `44.1k`, or `48k` via `model.adapt_sample_rate(target_sr)` with zero retraining and zero weight mutation.
-- **Artifact-Free Spectral Synthesis**:
+- **Artifact-Free V5 Spectral Synthesis**:
   - Liftered minimum-phase cepstral ERB harmonic filters + polar half-hop interleaved iSTFT eliminate 200 Hz frame-rate comb lines.
-  - Inference-only harmonic envelope stabilization & sub-$f_0$ noise gating eliminate high-frequency clicks and sub-fundamental buzz.
+  - Per-frame `CausalFreqGroupNorm` in 2D spectral blocks removes cross-time future leakage so offline and streaming statistics match identically.
+  - Knee-transparent `soft_headroom_limit` (`[-0.85, +0.85]` exact identity, C1-smooth ceiling at `0.995`) preserves vocal transient crest factor without clipping.
   - Triple energy gating guarantees a clean digital silence floor (`< -70 dBFS`).
+- **12-Head Multi-Domain SAN Training Suite (`v0.2.0`)**:
+  - `MultiDomainSANDiscriminator` (5 MPD + 3 Compressed STFT Magnitude + 3 HF Phase-Relation + 1 Hilbert Analytic-Envelope SAN heads) paired with `SubbandEnvelopeLoss`, `HarmonicPeakValleyLoss`, and `relative_feature_loss` for HSVC V5 parity.
 - **Low-Latency Phase-Continuous Streaming**: Bounded lookahead (`25 ms`: 20 ms 100 Hz encoder + 5 ms 200 Hz decoder) with `float64` harmonic phase accumulation, shared overlapping noise timelines, and raised-cosine crossfading via `HSVocoderStreamer`.
 
 ---

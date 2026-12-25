@@ -20,6 +20,7 @@ from hsvocoder.spectral import (
     FreqCoordBlock2D,
     MelPitchHead,
     build_erb_interpolation_matrix,
+    soft_headroom_limit,
     stabilize_harmonic_log_envelope,
     synthesis_artifact_gains,
     taper_excess_upper_noise,
@@ -58,6 +59,8 @@ class VocoderConfig:
     silence_thresh_db: float = -64.0
     silence_slope_db: float = 3.0
     nyquist_ratio: float = 0.99
+    spec_2d_causal_norm: bool = True
+    use_soft_limiter: bool = True
 
     @staticmethod
     def stft_params_for_sr(target_sr: int, ref_sr: int = 48000, ref_n_fft: int = 2048) -> Dict[str, int]:
@@ -193,7 +196,13 @@ class HSVocoder(nn.Module):
         self.src_to_2d = nn.Conv2d(5, c.spec_2d_channels, kernel_size=3, padding=1)
         self.spec_2d_blocks = nn.ModuleList(
             [
-                FreqCoordBlock2D(c.spec_2d_channels, k_freq=7, k_time=3, lookahead=(1 if i == 0 else 0))
+                FreqCoordBlock2D(
+                    c.spec_2d_channels,
+                    k_freq=7,
+                    k_time=3,
+                    lookahead=(1 if i == 0 else 0),
+                    causal_norm=bool(c.spec_2d_causal_norm),
+                )
                 for i in range(c.n_spec_2d_layers)
             ]
         )
@@ -455,7 +464,8 @@ class HSVocoder(nn.Module):
             if apply_artifact_controls:
                 audio = audio + 0.5 * shifted_harmonic
             sil_sr = F.interpolate(g_sil.unsqueeze(1).float(), size=samples, mode="linear", align_corners=False).squeeze(1)
-            audio = (torch.tanh(audio) * sil_sr).unsqueeze(1)
+            limited = soft_headroom_limit(audio) if c.use_soft_limiter else torch.tanh(audio)
+            audio = (limited * sil_sr).unsqueeze(1)
 
         if not return_aux:
             return audio
@@ -523,7 +533,7 @@ class HSVocoder(nn.Module):
             weights[k] = t
         pkg: Dict[str, Any] = {
             "architecture": "hsvocoder",
-            "version": "1.0",
+            "version": "2.0",
             "config": self.config.to_dict(),
             "weight": weights,
         }
@@ -542,7 +552,11 @@ class HSVocoder(nn.Module):
         pkg = torch.load(str(path), map_location="cpu", weights_only=True)
         if not isinstance(pkg, dict) or pkg.get("architecture") not in ("hsvocoder", "hsvc_vocoder"):
             raise ValueError(f"Not a valid hsvocoder package: {path}")
-        cfg = VocoderConfig.from_dict(pkg["config"])
+        raw_cfg = dict(pkg["config"])
+        # Preserve exact v0.1.0 behavior when loading legacy checkpoints that lacked V5 flags
+        raw_cfg.setdefault("spec_2d_causal_norm", False)
+        raw_cfg.setdefault("use_soft_limiter", False)
+        cfg = VocoderConfig.from_dict(raw_cfg)
         model = cls(cfg)
         state = {k: v.float() if v.is_floating_point() else v for k, v in pkg["weight"].items()}
         model.load_state_dict(state, strict=True)

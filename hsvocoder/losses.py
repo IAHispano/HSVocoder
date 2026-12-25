@@ -213,3 +213,107 @@ def generator_loss(disc_outputs):
         loss = loss + l
         gen_losses.append(l.item())
     return loss, gen_losses
+
+
+class SubbandEnvelopeLoss(nn.Module):
+    """High-band Hilbert analytic-envelope modulation spectrum loss (HSVC V5 parity)."""
+
+    def __init__(
+        self,
+        sample_rate: int = 48000,
+        band_edges=(3000.0, 6000.0, 10000.0, 16000.0),
+        fft_size: int = 2048,
+        hop: int = 512,
+        max_hz: float = 1500.0,
+    ):
+        super().__init__()
+        self.sample_rate = int(sample_rate)
+        nyq = float(sample_rate) / 2.0
+        edges = []
+        for hz in band_edges:
+            v = min(float(hz), nyq)
+            if not edges or v > edges[-1] + 50.0:
+                edges.append(v)
+        self.edges = edges
+        self.fft_size = int(fft_size)
+        self.hop = int(hop)
+        self.bins = max(2, int(max_hz * self.fft_size / float(sample_rate)) + 1)
+        win = torch.hann_window(self.fft_size)
+        self.register_buffer("window", win / win.sum(), persistent=False)
+
+    def _envelopes(self, x: torch.Tensor):
+        length = x.shape[-1]
+        spec = torch.fft.rfft(x)
+        freqs = torch.fft.rfftfreq(length, 1.0 / float(self.sample_rate), device=x.device)
+        masks = torch.stack([(freqs >= lo) & (freqs < hi) for lo, hi in zip(self.edges[:-1], self.edges[1:])])
+        one_sided = spec.unsqueeze(1) * masks
+        analytic = torch.fft.ifft(F.pad(one_sided, (0, length - one_sided.shape[-1])), n=length) * 2.0
+        env = (analytic.real.square() + analytic.imag.square() + 1e-12).sqrt()
+        mean = env.mean(dim=-1, keepdim=True)
+        return env / mean.clamp_min(1e-5), mean
+
+    def forward(self, y_hat: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        if len(self.edges) < 2 or y.shape[-1] < self.fft_size:
+            return y_hat.new_tensor(0.0)
+        with torch.amp.autocast(device_type=y.device.type, enabled=False):
+            batch = y.shape[0]
+            envs, means = self._envelopes(torch.cat((y_hat, y), dim=0).squeeze(1).float())
+            bands = envs.shape[1]
+            spec = torch.stft(
+                (envs - 1.0).flatten(0, 1),
+                self.fft_size,
+                self.hop,
+                window=self.window,
+                return_complex=True,
+            )[:, : self.bins]
+            power = torch.log((spec.real.square() + spec.imag.square()).mean(dim=-1) + 1e-6).view(2, batch, bands, -1)
+            audible = (means[batch:] > 1e-4).to(power.dtype)
+            diff = (power[0] - power[1]).abs().mean(dim=-1, keepdim=True) * audible
+            return diff.sum() / audible.sum().clamp_min(1.0)
+
+
+def bigvsan_discriminator_loss(disc_real_outputs, disc_generated_outputs):
+    """BigVSAN discriminator loss normalized across SAN heads (arXiv:2301.12811)."""
+    loss_real = 0.0
+    loss_fake = 0.0
+    r_losses = []
+    g_losses = []
+    n = max(1, len(disc_real_outputs))
+    for (real_fun, real_dir), (fake_fun, fake_dir) in zip(disc_real_outputs, disc_generated_outputs):
+        r_l = torch.mean(F.softplus(1.0 - real_fun.float()).square()) + torch.mean(
+            F.softplus(1.0 - real_dir.float()).square()
+        )
+        g_l = torch.mean(F.softplus(fake_fun.float()).square()) - torch.mean(
+            F.softplus(1.0 - fake_dir.float()).square()
+        )
+        loss_real = loss_real + r_l
+        loss_fake = loss_fake + g_l
+        r_losses.append(float(r_l.item()))
+        g_losses.append(float(g_l.item()))
+    return (loss_real + loss_fake) / float(n), r_losses, g_losses
+
+
+def bigvsan_generator_loss(disc_outputs):
+    """BigVSAN generator softplus loss normalized across SAN heads."""
+    loss = 0.0
+    gen_losses = []
+    n = max(1, len(disc_outputs))
+    for dg in disc_outputs:
+        if isinstance(dg, (list, tuple)):
+            dg = dg[0]
+        l = torch.mean(F.softplus(1.0 - dg.float()).square())
+        loss = loss + l
+        gen_losses.append(float(l.item()))
+    return loss / float(n), gen_losses
+
+
+def relative_feature_loss(fmap_r, fmap_g):
+    """Scale-invariant relative L1 feature matching across discriminator layers."""
+    total = 0.0
+    n_heads = max(1, len(fmap_r))
+    for dr, dg in zip(fmap_r, fmap_g):
+        for rl, gl in zip(dr, dg):
+            rl_f = rl.float()
+            err = torch.mean(torch.abs(rl_f - gl.float()))
+            total = total + err / (rl_f.abs().mean().detach() + 1e-6)
+    return 2.0 * total / float(n_heads)

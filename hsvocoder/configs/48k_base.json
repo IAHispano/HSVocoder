@@ -21,5 +21,7 @@
   "pitch_head_layers": 3,
   "silence_thresh_db": -64.0,
   "silence_slope_db": 3.0,
-  "nyquist_ratio": 0.99
+  "nyquist_ratio": 0.99,
+  "spec_2d_causal_norm": true,
+  "use_soft_limiter": true
 }

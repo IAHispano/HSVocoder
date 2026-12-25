@@ -194,6 +194,42 @@ class ConvNeXtBlock1D(nn.Module):
         return x + self.gamma * h
 
 
+def soft_headroom_limit(x: torch.Tensor, knee: float = 0.85, ceiling: float = 0.995) -> torch.Tensor:
+    """Exact identity for ``|x| <= knee`` with C1-smooth tanh soft-clipping in ``(knee, ceiling)``.
+
+    Replaces global ``torch.tanh(x)`` so normal vocal transients in ``[-0.85, 0.85]`` suffer
+    zero crest-factor compression while preventing digital clipping above ``+-0.995``.
+    """
+    headroom = max(ceiling - knee, 1e-4)
+    ax = x.abs()
+    excess = (ax - knee).clamp_min(0.0)
+    limited = knee + headroom * torch.tanh(excess / headroom)
+    return torch.where(ax <= knee, x, torch.sign(x) * limited)
+
+
+class CausalFreqGroupNorm(nn.Module):
+    """Per-frame GroupNorm over ``(C // num_groups, F)`` with zero cross-time leakage.
+
+    Matches the parameter count and state-dict keys (``weight``, ``bias``) of
+    ``nn.GroupNorm(num_groups, num_channels)`` while guaranteeing offline and
+    low-latency streaming share identical per-frame normalization statistics.
+    """
+
+    def __init__(self, num_groups: int, num_channels: int, eps: float = 1e-5):
+        super().__init__()
+        self.num_groups = int(num_groups)
+        self.num_channels = int(num_channels)
+        self.eps = float(eps)
+        self.weight = nn.Parameter(torch.ones(num_channels))
+        self.bias = nn.Parameter(torch.zeros(num_channels))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, C, F_bins, T = x.shape
+        y = x.permute(0, 3, 1, 2).reshape(B * T, C, F_bins)
+        y = F.group_norm(y, self.num_groups, self.weight, self.bias, self.eps)
+        return y.view(B, T, C, F_bins).permute(0, 2, 3, 1)
+
+
 class FreqCoordBlock2D(nn.Module):
     """Speaker-free 2D Frequency-Time ConvNeXt-GLU block with bounded time lookahead."""
 
@@ -203,6 +239,7 @@ class FreqCoordBlock2D(nn.Module):
         k_freq: int = 7,
         k_time: int = 3,
         lookahead: int = 0,
+        causal_norm: bool = True,
     ):
         super().__init__()
         self.pad_f = k_freq // 2
@@ -210,7 +247,7 @@ class FreqCoordBlock2D(nn.Module):
         self.pad_t_left = (k_time - 1) - self.pad_t_right
         self.dw = nn.Conv2d(channels, channels, (k_freq, k_time), groups=channels)
         groups = 8 if channels % 8 == 0 else (4 if channels % 4 == 0 else 1)
-        self.norm = nn.GroupNorm(groups, channels)
+        self.norm = CausalFreqGroupNorm(groups, channels) if causal_norm else nn.GroupNorm(groups, channels)
         self.pw1 = nn.Conv2d(channels, channels * 2, 1)
         self.pw2 = nn.Conv2d(channels, channels, 1)
         self.gamma = nn.Parameter(torch.full((1, channels, 1, 1), 0.1))

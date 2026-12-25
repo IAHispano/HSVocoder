@@ -242,6 +242,75 @@ class TestHSVocoder(unittest.TestCase):
         self.assertGreater(m["vuv_f1"], 0.99)
         self.assertLess(m["median_cents_err"], 0.5)
 
+    def test_v5_parity_causal_norm_soft_limiter_and_san_discriminator(self) -> None:
+        """Verify CausalFreqGroupNorm zero future leakage, soft limiter identity, and 12-head SAN training."""
+        from hsvocoder import (
+            CausalFreqGroupNorm,
+            HarmonicPeakValleyLoss,
+            MultiDomainSANDiscriminator,
+            SubbandEnvelopeLoss,
+            bigvsan_discriminator_loss,
+            bigvsan_generator_loss,
+            relative_feature_loss,
+            soft_headroom_limit,
+        )
+
+        # 1. Soft limiter is exact identity inside [-0.85, 0.85] and bounded below 0.995
+        x = torch.linspace(-2.0, 2.0, 401)
+        y = soft_headroom_limit(x, knee=0.85, ceiling=0.995)
+        inner = x.abs() <= 0.85
+        self.assertTrue(torch.allclose(y[inner], x[inner], atol=1e-7))
+        self.assertLessEqual(float(y.abs().max().item()), 0.995 + 1e-6)
+
+        # 2. CausalFreqGroupNorm has zero future leakage
+        gn = CausalFreqGroupNorm(4, 16).eval()
+        a = torch.randn(1, 16, 32, 20)
+        b = a.clone()
+        b[:, :, :, 10:] = torch.randn_like(b[:, :, :, 10:]) * 50.0
+        with torch.no_grad():
+            self.assertTrue(torch.allclose(gn(a)[:, :, :, :10], gn(b)[:, :, :, :10], atol=1e-6))
+
+        # 3. 12-head MultiDomainSANDiscriminator + SubbandEnvelopeLoss + HarmonicPeakValleyLoss
+        sr = 24000
+        hop = 240
+        T = 24
+        t = torch.arange(T * hop, dtype=torch.float32) / sr
+        wav = (0.25 * torch.sin(2.0 * math.pi * 220.0 * t)).view(1, 1, -1).repeat(2, 1, 1)
+        fake = (wav + 0.02 * torch.randn_like(wav)).requires_grad_(True)
+        f0 = torch.full((2, T), 220.0)
+
+        disc = MultiDomainSANDiscriminator(sample_rate=sr).train()
+        self.assertEqual(len(disc.discs), 12)
+        y_rs, y_gs, _, _ = disc(wav, fake.detach(), san_training=True)
+        l_d, _, _ = bigvsan_discriminator_loss(y_rs, y_gs)
+        l_d.backward()
+        disc.normalize_san_weights()
+        self.assertTrue(torch.isfinite(l_d))
+
+        with torch.no_grad():
+            _, f_rs = disc.forward_single(wav, san_training=False, return_fmaps=True)
+        y_gs2, f_gs = disc.forward_single(fake, san_training=False, return_fmaps=True)
+        l_g, _ = bigvsan_generator_loss(y_gs2)
+        l_fm = relative_feature_loss(f_rs, f_gs)
+        l_env = SubbandEnvelopeLoss(sample_rate=sr)(fake, wav)
+        l_hpv = HarmonicPeakValleyLoss(sample_rate=sr, hop_length=hop)(fake, wav, f0)
+        total = l_g + l_fm + l_env + l_hpv
+        total.backward()
+        self.assertTrue(torch.isfinite(total))
+        self.assertIsNotNone(fake.grad)
+
+        # 4. Backward compatibility: legacy v0.1.0 checkpoint dict without V5 flags loads cleanly
+        m_old = HSVocoder(VocoderConfig(sample_rate=24000, ref_sample_rate=24000, n_mels=64, mel_n_fft=1024, mel_win_length=960, hop_in=240, hop_dec=120, win_dec=480, n_fft_dec=1024, n_erb_bands=64, erb_2d_bins=32, hidden_dim=32, n_enc_layers=2, n_dec_1d_layers=1, n_spec_2d_layers=1, spec_2d_channels=16, pitch_head_dim=32, pitch_head_layers=2, spec_2d_causal_norm=False, use_soft_limiter=False)).eval()
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "legacy.pth"
+            cfg_dict = m_old.config.to_dict()
+            cfg_dict.pop("spec_2d_causal_norm")
+            cfg_dict.pop("use_soft_limiter")
+            torch.save({"architecture": "hsvocoder", "version": "1.0", "config": cfg_dict, "weight": m_old.state_dict()}, str(p))
+            loaded = HSVocoder.from_package(p)
+            self.assertFalse(loaded.config.spec_2d_causal_norm)
+            self.assertFalse(loaded.config.use_soft_limiter)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

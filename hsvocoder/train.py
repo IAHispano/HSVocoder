@@ -30,16 +30,22 @@ from torch.utils.data import DataLoader, Dataset
 
 from hsvocoder import (
     DualDomainDiscriminator,
+    HarmonicPeakValleyLoss,
     HSVocoder,
     MelFrontend,
+    MultiDomainSANDiscriminator,
+    SubbandEnvelopeLoss,
     VocoderConfig,
     VocoderLoss,
+    bigvsan_discriminator_loss,
+    bigvsan_generator_loss,
     compute_sub_f0_noise_loss,
     discriminator_loss,
     feature_loss,
     generator_loss,
     load_config,
     pitch_head_loss,
+    relative_feature_loss,
 )
 
 AUDIO_EXTS = {".wav", ".flac", ".ogg"}
@@ -243,8 +249,15 @@ def train(args: argparse.Namespace) -> None:
     model = HSVocoder(cfg).to(device)
     ema_model = copy.deepcopy(model).eval()
     mel_fn = model.build_mel_frontend().to(device)
-    disc = DualDomainDiscriminator(sample_rate=cfg.sample_rate).to(device)
+    use_san = getattr(args, "disc", "san") == "san"
+    disc = (
+        MultiDomainSANDiscriminator(sample_rate=cfg.sample_rate).to(device)
+        if use_san
+        else DualDomainDiscriminator(sample_rate=cfg.sample_rate).to(device)
+    )
     rec_loss_fn = VocoderLoss(sr=cfg.sample_rate, hop_in=cfg.hop_in).to(device)
+    env_loss_fn = SubbandEnvelopeLoss(sample_rate=cfg.sample_rate).to(device)
+    hpv_loss_fn = HarmonicPeakValleyLoss(sample_rate=cfg.sample_rate, hop_length=cfg.hop_in).to(device)
 
     print(
         f"[hsvocoder] Generator params: {model.count_parameters() / 1e6:.2f}M | "
@@ -337,13 +350,19 @@ def train(args: argparse.Namespace) -> None:
             if gan_active:
                 opt_d.zero_grad(set_to_none=True)
                 with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                    y_rs, y_gs, _, _ = disc(wav, y_hat.detach())
-                    loss_d, _, _ = discriminator_loss(y_rs, y_gs)
+                    if use_san:
+                        y_rs, y_gs, _, _ = disc(wav, y_hat.detach(), san_training=True)
+                        loss_d, _, _ = bigvsan_discriminator_loss(y_rs, y_gs)
+                    else:
+                        y_rs, y_gs, _, _ = disc(wav, y_hat.detach())
+                        loss_d, _, _ = discriminator_loss(y_rs, y_gs)
                 scaler_d.scale(loss_d).backward()
                 scaler_d.unscale_(opt_d)
                 torch.nn.utils.clip_grad_norm_(disc.parameters(), 10.0)
                 scaler_d.step(opt_d)
                 scaler_d.update()
+                if use_san:
+                    disc.normalize_san_weights()
                 loss_d_val = float(loss_d.item())
 
             # ---- Generator step ----
@@ -351,6 +370,8 @@ def train(args: argparse.Namespace) -> None:
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
                 rec = rec_loss_fn(wav, y_hat, energy_db=energy_db)
                 loss_sub_f0 = compute_sub_f0_noise_loss(y_hat, wav, f0, energy_db, cfg.sample_rate, cfg.hop_in)
+                loss_env = env_loss_fn(y_hat, wav)
+                loss_hpv = hpv_loss_fn(y_hat, wav, f0)
                 loss_pitch = pitch_head_loss(
                     aux["pred_log_f0"],
                     aux["pred_vuv_logits"],
@@ -367,6 +388,8 @@ def train(args: argparse.Namespace) -> None:
                     + 4.0 * rec["rms"]
                     + 15.0 * rec["silence"]
                     + 2.0 * loss_sub_f0
+                    + 1.5 * loss_env
+                    + 1.5 * loss_hpv
                     + 1.5 * loss_pitch["pitch_total"]
                 )
 
@@ -374,9 +397,16 @@ def train(args: argparse.Namespace) -> None:
                 loss_fm_val = 0.0
                 if gan_active:
                     gan_ramp = min(1.0, (step - args.gan_start) / max(1.0, float(args.gan_ramp)))
-                    _, y_gs, f_rs, f_gs = disc(wav, y_hat)
-                    loss_adv, _ = generator_loss(y_gs)
-                    loss_fm = feature_loss(f_rs, f_gs)
+                    if use_san:
+                        with torch.no_grad():
+                            _, f_rs = disc.forward_single(wav, san_training=False, return_fmaps=True)
+                        y_gs, f_gs = disc.forward_single(y_hat, san_training=False, return_fmaps=True)
+                        loss_adv, _ = bigvsan_generator_loss(y_gs)
+                        loss_fm = relative_feature_loss(f_rs, f_gs)
+                    else:
+                        _, y_gs, f_rs, f_gs = disc(wav, y_hat)
+                        loss_adv, _ = generator_loss(y_gs)
+                        loss_fm = feature_loss(f_rs, f_gs)
                     loss_g = loss_g + gan_ramp * (1.0 * loss_adv + 2.0 * loss_fm)
                     loss_adv_val = float(loss_adv.item())
                     loss_fm_val = float(loss_fm.item())
@@ -454,6 +484,7 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--pitch-warmup", type=int, default=5000, help="Steps before mixing predicted F0 into generator")
     p.add_argument("--pred-f0-prob", type=float, default=0.35, help="Probability of Mel-only forward pass per step")
     p.add_argument("--ema-decay", type=float, default=0.999)
+    p.add_argument("--disc", type=str, choices=["san", "dual"], default="san", help="Discriminator suite (san = 12-head MultiDomainSAN, dual = legacy 8-head)")
     p.add_argument("--precision", type=str, choices=["bf16", "fp16", "fp32"], default="bf16")
     p.add_argument("--num-workers", type=int, default=4)
     p.add_argument("--log-every", type=int, default=100)
